@@ -127,6 +127,10 @@ jobs:
       - name: Install Chromium system dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: uv run playwright install-deps chromium
+      # Four at a time. Each worker gets its own Postgres container, its own
+      # server on its own port and its own browser (they are session-scoped
+      # fixtures, and a pytest-xdist worker is a session), so no test shares
+      # anything with one running beside it. About 190 s one at a time.
       - name: Run browser tests
         run:
-          CI=true uv run pytest -m browser --no-cov
+          CI=true uv run pytest -m browser --no-cov -n 4

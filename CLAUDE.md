@@ -372,7 +372,7 @@ To run tests: `uv run pytest`
 
 **Frontend unit tests** are Vitest in `frontend/` (`npm test`), run by CI's **Frontend** job (lint, typecheck, test, build) in parallel with the Python jobs.
 
-**Browser tests** are excluded from that run (`addopts` has `-m 'not browser'`); opt in with `uv run pytest -m browser` (a later `-m` overrides the default, so `-m browser tests/browser/test_x.py` works for one file). They need Chromium once: `uv run playwright install chromium`; without it they fail at setup with that command in the message. They take about 20s locally. CI runs them as their own **Browser Tests** job, in parallel with Test All, with the Playwright download cached. A change to a page's behavior should come with a Vitest or browser test that fails without it.
+**Browser tests** are excluded from that run (`addopts` has `-m 'not browser'`); opt in with `uv run pytest -m browser` (a later `-m` overrides the default, so `-m browser tests/browser/test_x.py` works for one file). They need Chromium once: `uv run playwright install chromium`; without it they fail at setup with that command in the message. They take about three minutes one at a time and under one with `-n 4` (pytest-xdist: each worker starts its own Postgres container, server and browser, since those are session fixtures, so tests running side by side share nothing). CI uses `-n 4`. A test that needs something shared across the whole run, and not per worker, would break this: keep fixtures per session or per test. CI runs them as their own **Browser Tests** job, in parallel with Test All, with the Playwright download cached. A change to a page's behavior should come with a Vitest or browser test that fails without it.
 
 ### Rules worth knowing
 
