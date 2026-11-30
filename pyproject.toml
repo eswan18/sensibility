@@ -59,6 +59,7 @@ dev = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "pytest-playwright>=0.10.0",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.17.4",
     "testcontainers[postgres]>=4.15.0",
     "ty>=0.0.99",
