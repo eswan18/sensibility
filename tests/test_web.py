@@ -3,6 +3,7 @@
 import re
 from datetime import date
 from decimal import Decimal
+from unittest.mock import AsyncMock
 
 import pytest
 from itsdangerous import URLSafeTimedSerializer
@@ -481,7 +482,9 @@ class TestCallback:
         import sensibility.web.app as app_module
 
         monkeypatch.setattr(
-            app_module, "get_oauth_client", lambda: SimpleNamespace(idp=idp)
+            app_module,
+            "get_oauth_client",
+            AsyncMock(return_value=SimpleNamespace(idp=idp)),
         )
 
     def _session_cookie(self, response) -> str | None:

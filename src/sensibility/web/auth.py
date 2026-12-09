@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import json
 import os
 import time
-import urllib.request
 from typing import Annotated, Any
 from urllib.parse import urlencode, urlsplit
 
+import httpx
 from authlib.integrations.starlette_client import OAuth, OAuthError
-from fastapi import Depends
+from fastapi import Depends, HTTPException
 from itsdangerous import URLSafeTimedSerializer
 from psycopg import Connection
 from starlette.requests import Request
@@ -39,7 +38,7 @@ def get_serializer() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(get_secret_key())
 
 
-def get_oauth() -> OAuth:
+async def get_oauth() -> OAuth:
     """Create and configure the OAuth client."""
     oauth = OAuth()
 
@@ -57,8 +56,12 @@ def get_oauth() -> OAuth:
     # Fetch OIDC metadata and override server-to-server endpoints with the
     # internal K8s URL. Pods can't resolve external hostnames (e.g. Tailscale
     # MagicDNS), but browser-facing authorization_endpoint stays external.
-    with urllib.request.urlopen(f"{idp_url}/.well-known/openid-configuration") as resp:
-        metadata = json.loads(resp.read())
+    async with httpx.AsyncClient(timeout=5) as client:
+        resp = await client.get(f"{idp_url}/.well-known/openid-configuration")
+        resp.raise_for_status()
+        metadata = resp.json()
+        if not isinstance(metadata, dict) or not metadata.get("authorization_endpoint"):
+            raise ValueError("Invalid Identity discovery document")
     metadata["token_endpoint"] = f"{idp_url}/oauth/token"
     metadata["userinfo_endpoint"] = f"{idp_url}/oauth/userinfo"
     metadata["jwks_uri"] = f"{idp_url}/.well-known/jwks.json"
@@ -143,6 +146,13 @@ def require_user(request: Request) -> dict[str, Any]:
         user = current_user(conn, get_session_user(request))
     if user is None:
         raise LoginRequired()
+    expected = request.headers.get("X-Sensibility-User")
+    if expected is not None and expected != str(user.id):
+        raise HTTPException(
+            409,
+            "The signed-in account changed",
+            headers={"X-Sensibility-Session": "changed"},
+        )
     return {
         "id": user.id,
         "sub": user.idp_sub,

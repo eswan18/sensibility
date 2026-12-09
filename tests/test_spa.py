@@ -144,7 +144,7 @@ def test_the_api_still_answers(client, dist):
 
 
 def test_login_is_the_servers_page(client, dist, monkeypatch):
-    def unreachable():
+    async def unreachable():
         raise RuntimeError("identity is down")
 
     monkeypatch.setattr("sensibility.web.app.get_oauth_client", unreachable)
@@ -181,7 +181,7 @@ def test_the_protected_resource_metadata_reaches_the_server(client, dist, mcp_en
 def test_logout_and_auth_reach_the_server(client, dist, monkeypatch):
     """No identity: both clear the session and go to /login."""
 
-    def unreachable():
+    async def unreachable():
         raise RuntimeError("identity is down")
 
     monkeypatch.setattr("sensibility.web.app.get_oauth_client", unreachable)

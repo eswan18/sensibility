@@ -43,6 +43,16 @@ describe("api", () => {
     expect(headersOf(fetchMock)["Content-Type"]).toBe("application/json");
   });
 
+  it("pins a write to the account the page loaded", async () => {
+    const fetchMock = mockApi({
+      "GET /api/me": { body: { id: 1 } },
+      "POST /api/workspaces": { status: 201, body: {} },
+    });
+    await api.get("/api/me");
+    await api.post("/api/workspaces", { name: "Ours" });
+    expect(headersOf(fetchMock, 1)["X-Sensibility-User"]).toBe("1");
+  });
+
   it("puts query parameters in the URL, skipping empty ones", async () => {
     const fetchMock = mockApi({ "GET /api/x": { body: {} } });
     await api.get("/api/x", {

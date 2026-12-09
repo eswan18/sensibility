@@ -2,6 +2,7 @@
 
 from datetime import date
 from decimal import Decimal
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -405,7 +406,9 @@ class TestLogin:
         import sensibility.web.app as app_module
 
         monkeypatch.setattr(
-            app_module, "get_oauth_client", lambda: SimpleNamespace(idp=idp)
+            app_module,
+            "get_oauth_client",
+            AsyncMock(return_value=SimpleNamespace(idp=idp)),
         )
 
     def _user_count(self, conn) -> int:

@@ -49,6 +49,9 @@ export function viewerZone(): string | undefined {
 
 /** Where a 401 sends the browser. A seam for tests. */
 export const session = {
+  changed() {
+    window.location.reload();
+  },
   expired() {
     window.location.assign("/login");
   },
@@ -64,6 +67,8 @@ function withQuery(path: string, query?: Query): string {
   return text ? `${path}?${text}` : path;
 }
 
+let pageUser: string | undefined;
+
 async function request<T>(
   method: Method,
   path: string,
@@ -73,6 +78,7 @@ async function request<T>(
   const zone = viewerZone();
   if (zone) headers["X-Timezone"] = zone;
   if (method !== "GET") headers[CSRF_HEADER] = CSRF_VALUE;
+  if (pageUser !== undefined) headers["X-Sensibility-User"] = pageUser;
   if (body !== undefined) headers["Content-Type"] = "application/json";
 
   const response = await fetch(withQuery(path, query), {
@@ -83,6 +89,13 @@ async function request<T>(
     signal,
   });
 
+  if (
+    response.status === 409 &&
+    response.headers.get("X-Sensibility-Session") === "changed"
+  ) {
+    session.changed();
+    throw new ApiError(409, "The signed-in account changed");
+  }
   if (response.status === 401) {
     session.expired();
     throw new ApiError(401, "Login required");
@@ -102,6 +115,21 @@ async function request<T>(
         ? String((data as { error: unknown }).error)
         : `Request failed (${response.status})`;
     throw new ApiError(response.status, message);
+  }
+  if (
+    method === "GET" &&
+    path === "/api/me" &&
+    data &&
+    typeof data === "object" &&
+    "id" in data &&
+    typeof data.id === "number"
+  ) {
+    const user = String(data.id);
+    if (pageUser !== undefined && user !== pageUser) {
+      session.changed();
+      throw new ApiError(409, "The signed-in account changed");
+    }
+    pageUser = user;
   }
   return data as T;
 }
