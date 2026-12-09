@@ -81,3 +81,19 @@ def test_mcp_is_exempt(bare, mcp_env):
     """/mcp takes bearer tokens, not cookies: its own 401, not this 403."""
     response = bare.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"})
     assert response.status_code == 401
+
+
+def test_stale_page_cannot_create_workspace_for_current_user(bare, db_connection):
+    headers = {
+        "X-Requested-With": "sensibility",
+        "X-Sensibility-User": str(USER_ID + 1),
+    }
+    response = bare.post("/api/workspaces", json={"name": "Draft"}, headers=headers)
+    assert response.status_code == 409
+    assert response.headers["X-Sensibility-Session"] == "changed"
+    assert [w.name for w, _ in get_memberships(db_connection, USER_ID)] == ["Test"]
+    headers["X-Sensibility-User"] = str(USER_ID)
+    assert (
+        bare.post("/api/workspaces", json={"name": "Mine"}, headers=headers).status_code
+        == 201
+    )

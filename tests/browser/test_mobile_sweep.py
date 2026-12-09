@@ -15,6 +15,7 @@ import json
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -129,7 +130,7 @@ def _refused_login_html(client, monkeypatch, info: dict) -> str:
     monkeypatch.setattr(
         app_module,
         "get_oauth_client",
-        lambda: SimpleNamespace(idp=FakeIdp(token={"userinfo": info})),
+        AsyncMock(return_value=SimpleNamespace(idp=FakeIdp(token={"userinfo": info}))),
     )
     monkeypatch.setenv("ALLOWED_EMAILS", USER["email"])
     response = client.get("/auth/callback", follow_redirects=False)

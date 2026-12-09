@@ -5,6 +5,7 @@ import html as html_lib
 import re
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -28,14 +29,14 @@ def _use(monkeypatch, idp):
     import sensibility.web.app as app_module
 
     monkeypatch.setattr(
-        app_module, "get_oauth_client", lambda: SimpleNamespace(idp=idp)
+        app_module, "get_oauth_client", AsyncMock(return_value=SimpleNamespace(idp=idp))
     )
 
 
 def _broken_idp(monkeypatch):
     import sensibility.web.app as app_module
 
-    def broken():
+    async def broken():
         raise RuntimeError("IDP_URL environment variable is required")
 
     monkeypatch.setattr(app_module, "get_oauth_client", broken)
@@ -296,3 +297,37 @@ class TestLogout:
         response = client.get("/logout", follow_redirects=False)
         assert response.headers["location"] == "/login"
         assert "Max-Age=0" in (_session_cookie(response) or "")
+
+
+def test_discovery_is_shared_and_can_recover(monkeypatch):
+    import asyncio
+    import httpx
+
+    monkeypatch.setenv("SECRET_KEY", "test-discovery")
+    import sensibility.web.app as module
+
+    async def check():
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def discover():
+            started.set()
+            await release.wait()
+            return FakeIdp()
+
+        monkeypatch.setattr(module, "_oauth", None)
+        monkeypatch.setattr(module, "_discovery_lock", asyncio.Lock())
+        load = AsyncMock(side_effect=httpx.ConnectError("unavailable"))
+        monkeypatch.setattr(module, "get_oauth", load)
+        with pytest.raises(module.HTTPException) as error:
+            await module.get_oauth_client()
+        assert error.value.status_code == 503
+        load.side_effect = discover
+        first = asyncio.create_task(module.get_oauth_client())
+        await started.wait()
+        second = asyncio.create_task(module.get_oauth_client())
+        release.set()
+        assert await first is await second
+        assert load.await_count == 2  # one failure and one shared success
+
+    asyncio.run(check())

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.middleware.sessions import SessionMiddleware
@@ -93,11 +95,20 @@ async def mcp_resource_metadata() -> JSONResponse:
 _oauth = None
 
 
-def get_oauth_client():
+_discovery_lock = asyncio.Lock()
+
+
+async def get_oauth_client():
     """Get or create the OAuth client."""
     global _oauth
-    if _oauth is None:
-        _oauth = get_oauth()
+    if _oauth is not None:
+        return _oauth
+    try:
+        async with asyncio.timeout(6), _discovery_lock:
+            if _oauth is None:
+                _oauth = await get_oauth()
+    except (TimeoutError, ValueError, httpx.HTTPError) as exc:
+        raise HTTPException(503, "Identity is temporarily unavailable") from exc
     return _oauth
 
 
@@ -120,7 +131,7 @@ async def http_exception_handler(request: Request, exc: HTTPException):
 async def login(request: Request):
     """Show the login page (board X)."""
     try:
-        host = idp_host(get_oauth_client())
+        host = idp_host(await get_oauth_client())
     except Exception:
         # Identity unreachable or unconfigured: the page still renders, with
         # a generic footnote; Log in itself will report the problem.
@@ -132,7 +143,7 @@ async def login(request: Request):
 @app.get("/auth/start")
 async def auth_start(request: Request):
     """Redirect to the IDP for authentication."""
-    oauth = get_oauth_client()
+    oauth = await get_oauth_client()
     return await handle_login(request, oauth)
 
 
@@ -144,7 +155,7 @@ async def auth_callback(request: Request):
     after = after_idp_logout(request)
     if after and not {"code", "error"} & request.query_params.keys():
         return RedirectResponse(after, status_code=302)
-    oauth = get_oauth_client()
+    oauth = await get_oauth_client()
     try:
         return await handle_callback(request, oauth)
     except EmailNotAllowed as exc:
@@ -160,7 +171,7 @@ async def auth_callback(request: Request):
 async def auth_switch(request: Request):
     """Log in with a different account: log out here and at identity."""
     try:
-        oauth = get_oauth_client()
+        oauth = await get_oauth_client()
     except Exception:
         logger.exception("Identity unavailable for switching accounts")
         return clear_session_response("/login")
@@ -171,7 +182,7 @@ async def auth_switch(request: Request):
 async def logout(request: Request):
     """Log out here and at identity, then land on the login page."""
     try:
-        oauth = get_oauth_client()
+        oauth = await get_oauth_client()
     except Exception:
         logger.exception("Identity unavailable for logging out")
         return clear_session_response("/login")
